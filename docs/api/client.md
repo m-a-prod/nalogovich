@@ -30,6 +30,26 @@ async with NpdClient(inn="ваш_инн", password="ваш_пароль") as cli
 
 ---
 
+## Проверка TLS
+
+Клиент проверяет имя сервера и цепочку сертификатов по системным корневым
+сертификатам. Если `lknpd.nalog.ru` отдаёт только сертификат сайта, клиент
+достраивает цепочку с помощью [промежуточного сертификата GlobalSign GCC R46 DV TLS CA 2025](https://support.globalsign.com/ru-ru/ca-certificates/intermediate-certificates/domainssl-intermediate-certificates)
+из пакета. Для проверки этой цепочки в системе нужен доверенный GlobalSign Root R46.
+
+Чтобы добавить доверенные центры сертификации для конкретного клиента,
+передайте в `ca_file` путь к PEM-файлу. Например, для цепочки НУЦ Минцифры
+сохраните в нём корневой и выпускающий сертификаты с [Госуслуг](https://www.gosuslugi.ru/crt).
+
+```python
+from nalogovich.lknpd import NpdClient
+
+client = NpdClient.from_token(token, ca_file="/etc/myapp/russian-trusted-ca.pem")
+```
+
+Этот параметр также принимают `NpdClient(...)` и `NpdClient.from_esia(...)`.
+Он действует на соединения с API ФНС. Для входа на сайт Госуслуг используется отдельная сессия.
+
 ## Основные группы методов
 
 ### 🔐 Авторизация

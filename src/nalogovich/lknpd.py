@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import datetime
-import aiohttp
+import ssl
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+import aiohttp
 from dateutil.relativedelta import relativedelta
 from loguru import logger
 
@@ -45,6 +48,24 @@ from nalogovich.utils.validators import (
 )
 
 
+def _create_ssl_context(ca_file: str | Path | None = None) -> ssl.SSLContext:
+    context = ssl.create_default_context()
+    # С Python 3.13 промежуточный CA может считаться точкой доверия.
+    # Цепочка должна по-прежнему проверяться до доверенного корня.
+    if hasattr(ssl, "VERIFY_X509_PARTIAL_CHAIN"):
+        context.verify_flags &= ~ssl.VERIFY_X509_PARTIAL_CHAIN
+
+    # lknpd.nalog.ru иногда отдаёт только сертификат сайта.
+    # https://secure.globalsign.com/cacert/gsgccr46dvtlsca2025.crt
+    certs = Path(__file__).with_name("certs")
+    context.load_verify_locations(
+        cafile=certs / "globalsign-gcc-r46-dv-tls-ca-2025.pem"
+    )
+    if ca_file is not None:
+        context.load_verify_locations(cafile=ca_file)
+    return context
+
+
 class NpdClient:
     def __init__(
         self,
@@ -53,8 +74,13 @@ class NpdClient:
         enable_logging: bool = False,
         proxy: str | None = None,
         source_device_id: str | None = None,
+        ca_file: str | Path | None = None,
     ):
+        """
+        :param ca_file: PEM-файл дополнительных доверенных CA для запросов к API ФНС.
+        """
         self.base_url = "https://lknpd.nalog.ru/api/v1/"
+        self.ca_file = ca_file
         self.inn = inn
         self.password = password
         self.enable_logging = enable_logging
@@ -192,8 +218,12 @@ class NpdClient:
 
     async def get_session(self) -> aiohttp.ClientSession:
         if self.session is None or self.session.closed:
+            # До aiohttp 3.12 base_url несовместим с абсолютными URL запросов
+            # клиента. На новых версиях сохраняем поддержку относительных URL.
+            version = tuple(map(int, aiohttp.__version__.split(".")[:2]))
             self.session = aiohttp.ClientSession(
-                base_url=self.base_url,
+                base_url=self.base_url if version >= (3, 12) else None,
+                connector=aiohttp.TCPConnector(ssl=_create_ssl_context(self.ca_file)),
                 headers=self.headers,
                 timeout=aiohttp.ClientTimeout(total=30),
             )
